@@ -9,6 +9,7 @@ from tqdm import tqdm
 import itertools
 import time
 import os
+import subprocess
 
 
 class clause():
@@ -37,8 +38,10 @@ class trace_inference():
             print(
                 '\n\nclassification new defined ontology ##################################################################\n\n\n')
             # calculate the class
-            os.system(
-                f'java -jar pakages/elk-tools/elk-standalone.jar -i pakages/elk-tools/{self.name_ontology}_normalized_new_defined.txt -c -o pakages/elk-tools/{self.name_ontology}.class')
+            # fail loudly: a failed ELK run would otherwise leave a stale/missing .class file
+            subprocess.run(['java', '-jar', 'pakages/elk-tools/elk-standalone.jar',
+                            '-i', f'pakages/elk-tools/{self.name_ontology}_normalized_new_defined.txt',
+                            '-c', '-o', f'pakages/elk-tools/{self.name_ontology}.class'], check=True)
 
             print(
                 '\n\nbuild hyper-graph and S_A ##################################################################################\n\n\n')
@@ -398,10 +401,12 @@ class trace_inference():
         for t1, r1 in self.dic_tr_s_original:
             if t1 == t:
                 if r in self.M_R[r1]:
-                    result_1 = self.normal_paths_role(str(r), str(r1))
+                    # role paths r -> r1, combined below with s -> s1 for each s1 (a separate
+                    # variable: reassigning it accumulated the paths of the previous s1)
+                    result_r = self.normal_paths_role(str(r), str(r1))
                     for s1 in self.dic_tr_s_original[t1, r1]:
                         if s in self.M_R[s1]:
-                            result_1 = tensor_prod(result_1, self.normal_paths_role(str(s), str(s1)))
+                            result_1 = tensor_prod(result_r, self.normal_paths_role(str(s), str(s1)))
                             if not result_1:
                                 result.append({self.trs2id[r1, s1, t1]})
                             else:
@@ -532,6 +537,11 @@ class trace_inference():
             new_p = {self.indE2id_original_axiom[str(e)] for e in p if str(e) in self.indE2id_original_axiom}
             if new_p:
                 result.append(new_p)
+            else:
+                # this path only uses axioms introduced by normalization: the
+                # term holds without any original axiom (dropping the path would
+                # make the other paths, and their axioms, look necessary)
+                return []
         return filter(result)
 
     def setid_rules2id(self, k_orginal):
@@ -604,14 +614,14 @@ class trace_inference():
             if set_term_n:
                 s_a.remove(int(id_term))
                 new_term = self.setid_rules2id('duplicate' + str(term))
-                if id_term not in result:
+                if id_term in result:
                     result[id_term].append([new_term])
                 else:
                     result[id_term] = [[new_term]]
 
                 for term_n in set_term_n:
                     id_term_n = self.setid_rules2id(term_n)
-                    if id_term not in result:
+                    if id_term in result:
                         result[id_term].append([id_term_n])
                     else:
                         result[id_term] = [[id_term_n]]

@@ -1,0 +1,14 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+# outputs of justify.py
+minH_output/
+# data written by the low-level API (trace_inference) next to an ontology
+workspace/*/data/
+# ELK intermediates of runs of the low-level API (the test.* files are kept as an example)
+pakages/elk-tools/*.class
+pakages/elk-tools/*_normalized*.txt
+!pakages/elk-tools/test.class
+!pakages/elk-tools/test_normalized*.txt
+# Maven build output of the Protégé plugin (the released jar is in protege-plugin/dist/)
+protege-plugin/target/

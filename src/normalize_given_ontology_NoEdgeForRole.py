@@ -242,7 +242,12 @@ def normalize(path_ontology, name_ontology):
                         normalized_term[one_axiom_form] = first_term
 
     i = 0
-    pre_process(axiom_ini)
+    # Not reusing the names defined by original axioms ("A = C") for nested
+    # occurrences of C: the reuse made the defining axiom optional whenever the
+    # reusing axiom was in a justification (a2a_n / 'duplicate' literals), which
+    # is unsound when the definition is also used for another inference.
+    # Nested terms now always get a fresh name (#N...) that maps to no axiom.
+    # pre_process(axiom_ini)
     for axiom in tqdm(axiom_ini):
         i += 1
         axiom_normalized.append(normalize(axiom, 'begin'))
@@ -357,7 +362,9 @@ def normalize(path_ontology, name_ontology):
             r_A_id, N_id = get_r_A(a)
             if a[1] == 'e':
                 r_A_appear2id[r_A_id] = str(N_id)
-                dicND2r_A[N_id] = [N_id, r_A_id]
+                # a name may have several definitions N = \exists r.A, N = \exists s.B:
+                # keep all of them (overwriting lost the earlier equivalences)
+                dicND2r_A.setdefault(N_id, [N_id]).append(r_A_id)
                 Defined_r_A.add(r_A_id)
             else:
                 assert a[1] == 'i'
@@ -449,6 +456,9 @@ def normalize(path_ontology, name_ontology):
     r2A_correspond_list = {}
     for k in r2A_correspond:
         r2A_correspond_list[k] = list(r2A_correspond[k])
+
+    with open('{}/data/relation2id.json'.format(path_ontology), 'w') as f:
+        json.dump(relation2id, f)
 
     jsobj1 = json.dumps(r_A_appear2id)
     fileObject1 = open('{}/data/r_A_appear2id.json'.format(path_ontology), 'w')

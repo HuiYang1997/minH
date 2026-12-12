@@ -1,0 +1,130 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <groupId>org.minh</groupId>
+  <artifactId>minh-protege-plugin</artifactId>
+  <version>1.0.0</version>
+  <packaging>bundle</packaging>
+
+  <name>minH Justifications (Protege plugin)</name>
+  <description>Protege Desktop 5.x plugin that computes all justifications of a subsumption between two classes of an EL+/EL++ ontology with minH (hypergraph-based inference rules + SAT-based resolution).</description>
+
+  <properties>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
+    <!-- Protege 5.6.x ships a Java 11 runtime -->
+    <maven.compiler.release>11</maven.compiler.release>
+    <protege.version>5.6.6</protege.version>
+    <owlapi.version>4.5.29</owlapi.version>
+    <junit.version>5.11.4</junit.version>
+  </properties>
+
+  <dependencies>
+    <!-- Provided by the Protege runtime (OSGi bundles in Protege's bundles/ directory). -->
+    <dependency>
+      <groupId>edu.stanford.protege</groupId>
+      <artifactId>protege-editor-core</artifactId>
+      <version>${protege.version}</version>
+      <scope>provided</scope>
+      <exclusions>
+        <exclusion>
+          <groupId>net.sourceforge.owlapi</groupId>
+          <artifactId>owlapi-osgidistribution</artifactId>
+        </exclusion>
+      </exclusions>
+    </dependency>
+    <dependency>
+      <groupId>edu.stanford.protege</groupId>
+      <artifactId>protege-editor-owl</artifactId>
+      <version>${protege.version}</version>
+      <scope>provided</scope>
+      <exclusions>
+        <exclusion>
+          <groupId>net.sourceforge.owlapi</groupId>
+          <artifactId>owlapi-osgidistribution</artifactId>
+        </exclusion>
+      </exclusions>
+    </dependency>
+    <!-- Protege 5.6.6 bundles OWL API 4.5.29; compile against the identical plain distribution. -->
+    <dependency>
+      <groupId>net.sourceforge.owlapi</groupId>
+      <artifactId>owlapi-distribution</artifactId>
+      <version>${owlapi.version}</version>
+      <scope>provided</scope>
+    </dependency>
+
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter</artifactId>
+      <version>${junit.version}</version>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+
+  <build>
+    <resources>
+      <resource>
+        <directory>src/main/resources</directory>
+        <filtering>true</filtering>
+      </resource>
+    </resources>
+
+    <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-compiler-plugin</artifactId>
+        <version>3.13.0</version>
+        <configuration>
+          <release>11</release>
+          <compilerArgs>
+            <arg>-Xlint:all,-processing,-serial</arg>
+          </compilerArgs>
+        </configuration>
+      </plugin>
+
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-surefire-plugin</artifactId>
+        <version>3.2.5</version>
+        <configuration>
+          <systemPropertyVariables>
+            <!-- the minH checkout that contains this plugin: used by the end-to-end tests -->
+            <minh.home>${project.basedir}/..</minh.home>
+          </systemPropertyVariables>
+        </configuration>
+      </plugin>
+
+      <plugin>
+        <groupId>org.apache.felix</groupId>
+        <artifactId>maven-bundle-plugin</artifactId>
+        <version>5.1.9</version>
+        <extensions>true</extensions>
+        <configuration>
+          <instructions>
+            <Bundle-SymbolicName>${project.artifactId};singleton:=true</Bundle-SymbolicName>
+            <Bundle-Name>minH Justifications</Bundle-Name>
+            <Bundle-Description>${project.description}</Bundle-Description>
+            <Bundle-Vendor>minH</Bundle-Vendor>
+            <Bundle-Activator>org.protege.editor.core.plugin.DefaultPluginActivator</Bundle-Activator>
+            <Bundle-ClassPath>.</Bundle-ClassPath>
+            <Bundle-Category>protege</Bundle-Category>
+            <Private-Package>org.minh.protege.*</Private-Package>
+            <Export-Package>!org.minh.protege.*</Export-Package>
+            <Import-Package>
+              org.protege.editor.core.*;version="[5.0,6)",
+              org.protege.editor.owl.*;version="[5.0,6)",
+              org.semanticweb.owlapi.*;version="[4.5,5)",
+              *
+            </Import-Package>
+            <_noimportjava>true</_noimportjava>
+            <_nouses>true</_nouses>
+            <_removeheaders>Include-Resource,Private-Package,Bnd-LastModified,Tool,Created-By</_removeheaders>
+          </instructions>
+        </configuration>
+      </plugin>
+    </plugins>
+  </build>
+</project>

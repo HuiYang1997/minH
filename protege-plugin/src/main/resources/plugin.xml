@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<?eclipse version="3.0"?>
+
+<plugin>
+
+    <!-- "minH justifications" in Protégé's explanation dialog ("?" next to a subclass axiom) -->
+    <extension id="MinhExplanationService" point="org.protege.editor.owl.explanation">
+        <name value="minH justifications"/>
+        <class value="org.minh.protege.MinhExplanationService"/>
+    </extension>
+
+    <!-- Window > Views > Ontology views > minH Justifications (also holds the minH settings) -->
+    <extension id="MinhViewComponent" point="org.protege.editor.core.application.ViewComponent">
+        <label value="minH Justifications"/>
+        <class value="org.minh.protege.MinhViewComponent"/>
+        <headerColor value="@org.protege.ontologycolor"/>
+        <category value="@org.protege.ontologycategory"/>
+    </extension>
+
+</plugin>

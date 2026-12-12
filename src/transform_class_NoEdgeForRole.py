@@ -50,7 +50,7 @@ def transform_class(path_ontology, name_ontology, count_c=38579, l_concepts_part
 
     for ND in dicND2r_A:
         if int(ND) < count_c:
-            assert len(dicND2r_A[ND]) == 2
+            assert len(dicND2r_A[ND]) >= 2
             if ND not in equi_dic:
                 ND_l = {str(e) for e in dicND2r_A[ND]}
                 for t in ND_l:
@@ -178,8 +178,12 @@ def transform_class(path_ontology, name_ontology, count_c=38579, l_concepts_part
                 last_id = r_id * count_c + int(row_s[-1].split('>')[0][1:])
                 list_E.append(last_id)
                 if cl == 'equiv':
-                    assert last_id not in E
-                    E[last_id] = [[k_E - 1, -r_id, first_id]]
+                    # several names may be defined as the same \exists r.A
+                    # (e.g. A = \exists r.B and C = \exists r.B): keep one edge each
+                    if last_id in E:
+                        E[last_id].append([k_E - 1, -r_id, first_id])
+                    else:
+                        E[last_id] = [[k_E - 1, -r_id, first_id]]
             else:
                 list_E.append(0)
                 list_E += [int(s.split('>')[0][1:]) for s in row_s[2:]]
