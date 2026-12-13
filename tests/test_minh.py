@@ -280,6 +280,100 @@ def test_chains_sharing_first_role_and_head(tmp_path):
     run_and_compare(tmp_path, axioms, [('A5', 'A3')])
 
 
+def test_equivalent_roles_and_chains(tmp_path):
+    # found by fuzzing, shrunk to 8 axioms: r0 ⊑ r2 ⊑ r1 ⊑ r0 (equivalent roles) plus
+    # chains. ELK 0.4.3 misses A5 ⊑ A2 on this input; minH now gives ELK one role per
+    # cycle of role inclusions (src/tools.py collapse_role_cycles).
+    N, SOME, AND = (lambda a: ('n', a)), (lambda r, c: ('some', r, c)), (lambda *c: ('and', c))
+    axioms = [('sub', N('A5'), SOME('r1', AND(N('A3'), N('A5')))),
+              ('rsub', 'r2', 'r1'), ('rsub', 'r1', 'r0'), ('rsub', 'r0', 'r2'),
+              ('chain', ('r2', 'r1'), 'r1'),
+              ('equiv', (N('A2'), SOME('r0', AND(N('A0'), N('A3'))))),
+              ('equiv', (N('A3'), AND(SOME('r0', N('A2')), N('A2')))),
+              ('chain', ('r1', 'r2'), 'r2')]
+    run_and_compare(tmp_path, axioms, [('A5', 'A2'), ('A5', 'A3'), ('A3', 'A2')])
+
+
+def test_deep_role_cycle(tmp_path):
+    # Staging creates a directed cycle. Computing its closure used to overflow
+    # the Python stack before ELK could classify even this three-axiom input.
+    roles = ' '.join(f'<r{i}>' for i in range(1000))
+    src = tmp_path / 'o.owl'
+    src.write_text(f"""Ontology(
+SubClassOf(<A> ObjectSomeValuesFrom(<r0> <A>))
+EquivalentObjectProperties({roles})
+SubClassOf(ObjectSomeValuesFrom(<r999> <A>) <B>)
+)""")
+    j = Justifier(src, tmp_path / 'work')
+    assert j.justify('A', 'B').justifications == [[0, 1, 2]]
+
+
+def test_deep_role_chain(tmp_path):
+    # The self-loop witnesses every prefix. Both the ELK taxonomy and the
+    # nested H-rule premises for the fresh prefix roles can be 1000 deep.
+    axioms = [('sub', N('A'), SOME('r', N('A'))),
+              ('chain', ('r',) * 1000, 't'),
+              ('sub', SOME('t', N('A')), N('B'))]
+    run_and_compare(tmp_path, axioms, [('A', 'B'), ('B', 'A')])
+
+
+def test_linked_role_cycles_and_nonregular_chains(tmp_path):
+    # a and b are equivalent, as are c and d. The path b -> e -> c is
+    # one-way. The second chain puts a super-role of its head in the middle.
+    axioms = [('sub', N('A'), SOME('a', N('B'))), ('sub', N('B'), SOME('b', N('C'))),
+              ('sub', N('C'), SOME('a', N('D'))), ('sub', N('D'), SOME('b', N('E'))),
+              ('sub', SOME('d', N('E')), N('Z')),
+              ('rsub', 'a', 'b'), ('rsub', 'b', 'a'), ('rsub', 'c', 'd'), ('rsub', 'd', 'c'),
+              ('rsub', 'b', 'e'), ('rsub', 'e', 'c'),
+              ('chain', ('b', 'd', 'a', 'b'), 'c'), ('chain', ('a', 'd', 'a'), 'b'),
+              ('trans', 'd'), ('chain', ('d', 'd'), 'd')]
+    run_and_compare(tmp_path, axioms, [(a, 'Z') for a in 'ABCDE'])
+
+
+def test_equivalent_role_origins_and_unsupported_inverses(tmp_path):
+    src = tmp_path / 'o.owl'
+    src.write_text("""Ontology(
+SubClassOf(<A> ObjectSomeValuesFrom(<r> <B>))
+SubClassOf(ObjectSomeValuesFrom(<t> <B>) <Z>)
+EquivalentObjectProperties(<r> <s> <t>)
+SubObjectPropertyOf(<r> <s>)
+SubObjectPropertyOf(ObjectPropertyChain(<s>) <t>)
+InverseObjectProperties(<r> <t>)
+SubObjectPropertyOf(ObjectInverseOf(<r>) <t>)
+SubObjectPropertyOf(ObjectPropertyChain(<r> ObjectInverseOf(<s>)) <t>)
+TransitiveObjectProperty(ObjectInverseOf(<r>))
+)""")
+    j = Justifier(src, tmp_path / 'work')
+    assert [o.index for o in j.staged.ignored] == [5, 6, 7, 8]
+    # Either the n-ary equivalence alone or both inclusions supply the path.
+    assert j.justify('A', 'Z').justifications == [[0, 1, 2], [0, 1, 3, 4]]
+
+
+def test_overlapping_role_equivalences(tmp_path, monkeypatch):
+    from src import staging
+
+    # Each of the 12 edges can come from either equivalence. There are only
+    # two minimal answers. Catch the exponential expansion at a safe size.
+    roles = ' '.join(f'<r{i}>' for i in range(13))
+    src = tmp_path / 'o.owl'
+    src.write_text(f"""Ontology(
+SubClassOf(<A> ObjectSomeValuesFrom(<r0> <A>))
+SubClassOf(ObjectSomeValuesFrom(<r12> <A>) <B>)
+EquivalentObjectProperties({roles})
+EquivalentObjectProperties({roles} <s>)
+)""")
+    minimize = staging.minimal_sets
+
+    def check_candidates(sets):
+        candidates = list(sets)
+        assert len(candidates) < 2 ** 12
+        return minimize(candidates)
+
+    monkeypatch.setattr(staging, 'minimal_sets', check_candidates)
+    j = Justifier(src, tmp_path / 'work')
+    assert j.justify('A', 'B').justifications == [[0, 1, 2], [0, 1, 3]]
+
+
 def test_cli(tmp_path):
     out = tmp_path / 'out'
     proc = subprocess.run([sys.executable, str(ROOT / 'justify.py'), '--ontology',

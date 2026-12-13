@@ -39,7 +39,6 @@ the original axioms (see :func:`map_justifications`).
 
 from __future__ import annotations
 
-import itertools
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -493,7 +492,14 @@ def map_justifications(staged_justifications, staged: StagedOntology):
     inclusion-minimal sets obtained by choosing one origin per staged axiom."""
     images = []
     for j in staged_justifications:
-        # a staged axiom may come from several original axioms: any one of them will do
-        for choice in itertools.product(*(staged.staged[i][1] for i in sorted(j))):
-            images.append(set(choice))
+        # A single equivalence can supply many edges of a role path. Cover
+        # each distinct origin set once. A partial superset can be discarded
+        # since every remaining choice is also available to its subset.
+        origins = {staged.staged[i][1] for i in j}
+        required = frozenset(o[0] for o in origins if len(o) == 1)
+        partial = [required]
+        for choices in origins:
+            if required.isdisjoint(choices):
+                partial = minimal_sets(p | {i} for p in partial for i in choices)
+        images.extend(partial)
     return minimal_sets(images)

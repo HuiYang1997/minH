@@ -1,6 +1,6 @@
 from src.normalize_given_ontology_NoEdgeForRole import normalize
 from src.transform_class_NoEdgeForRole import transform_class
-from src.tools import delete_c, add_e, filter, tensor_prod
+from src.tools import delete_c, add_e, filter, tensor_prod, collapse_role_cycles
 
 import json
 import copy
@@ -38,9 +38,17 @@ class trace_inference():
             print(
                 '\n\nclassification new defined ontology ##################################################################\n\n\n')
             # calculate the class
+            elk_input = f'pakages/elk-tools/{self.name_ontology}_normalized_new_defined.txt'
+            with open(elk_input) as f:
+                collapsed = collapse_role_cycles(f.read())
+            if collapsed is not None:
+                # equivalent roles (cycles of role inclusions): ELK gets one role per cycle
+                elk_input = f'pakages/elk-tools/{self.name_ontology}_elk_input.txt'
+                with open(elk_input, 'w') as f:
+                    f.write(collapsed)
             # fail loudly: a failed ELK run would otherwise leave a stale/missing .class file
             subprocess.run(['java', '-jar', 'pakages/elk-tools/elk-standalone.jar',
-                            '-i', f'pakages/elk-tools/{self.name_ontology}_normalized_new_defined.txt',
+                            '-i', elk_input,
                             '-c', '-o', f'pakages/elk-tools/{self.name_ontology}.class'], check=True)
 
             print(
@@ -262,6 +270,10 @@ class trace_inference():
             return self.normal_path_history[n + '\t' + m]
         if n == m:
             return []
+        # Most intermediate roles of a long chain have no outgoing path.
+        n_r, n_rest = str(int(n) // self.num_concepts), int(n) % self.num_concepts
+        if n not in self.E and n_r not in self.E_R:
+            return []
         result = []
         current_path = ['s']
         visited = [int(n)]
@@ -276,7 +288,6 @@ class trace_inference():
         if n in E_extract.keys():
             new_edge += E_extract[n]
 
-        n_r, n_rest = str(int(n) // self.num_concepts), int(n) % self.num_concepts
         if n_r in self.E_R:
             new_edge += self.addrest(self.E_R[n_r], n_rest)
 
@@ -428,6 +439,23 @@ class trace_inference():
         return E_extract
 
     def just_rule_ordered(self, n, m):
+        # A chain of length k can require k nested premise searches. Keep
+        # their stack here so tracing doesn't depend on Python's stack limit.
+        stack = [self._trace_pair(n, m)]
+        valid = None
+        while stack:
+            try:
+                child = stack[-1].send(valid)
+            except StopIteration as done:
+                valid = done.value
+                stack.pop()
+            else:
+                stack.append(self._trace_pair(*child))
+                valid = None
+        return valid
+
+    def _trace_pair(self, n, m):
+        """Yield each unvisited premise and receive its validity from the caller."""
         assert n in self.M[m]
         if n == m or n + '\t' + m in self.invalid_pairs:
             return False
@@ -476,7 +504,7 @@ class trace_inference():
                         if n + '\t' + str(pre_node) in self.current_pair_s:
                             self.loop_pair.add(n + '\t' + str(pre_node))
                         elif n + '\t' + str(pre_node) not in self.unfold_pair:
-                            f_a = self.just_rule_ordered(n, str(pre_node))
+                            f_a = yield n, str(pre_node)
                             assert f_a or n == str(pre_node)
 
         for pairs in seperate_pairs:
@@ -486,11 +514,11 @@ class trace_inference():
                 elif pairs[j] not in self.unfold_pair:
                     li = pairs[j].split('\t')
                     if j == 0:
-                        if not self.just_rule_ordered(li[0], li[1]):
+                        if not (yield li[0], li[1]):
                             self.invalid_pairs.add(pairs[0])
                             break
                     else:
-                        f_a = self.just_rule_ordered(li[0], li[1])
+                        f_a = yield li[0], li[1]
                         assert f_a or li[0] == li[1]
             else:
                 f_split_vaid = False
@@ -510,7 +538,7 @@ class trace_inference():
                     self.loop_pair.add(p)
                 elif p not in self.unfold_pair:
                     lp = p.split('\t')
-                    if not self.just_rule_ordered(lp[0], lp[1]):
+                    if not (yield lp[0], lp[1]):
                         self.invalid_pairs.add(p)
                         break
             else:

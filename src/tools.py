@@ -61,55 +61,27 @@ def delete_c(l, c):
 
 
 def unfold(dic, type=None, out=None):
+    """Transitive closure, or just reachable leaves when type is set.
+
+    Use an explicit stack for deep role hierarchies and class taxonomies.
+    Cache only finished searches so cycles never reuse a partial closure.
+    """
     result_dic = {}
-    current_key = set([])
-    calculated_key = set([])
-    flag_loop = False
-
-    def unfold_A(k):
-        nonlocal result_dic, current_key, flag_loop, calculated_key, dic
-        if k in result_dic:
-            return set(result_dic[k])
-        else:
-            current_key.add(k)
-            calculated_key.add(k)
-            if type:
-                result = set([])
-            else:
-                result = set(dic[k])
-            for n in dic[k]:
-                if n == k:
-                    continue
-                # print(n)
-                if n in current_key:
-                    flag_loop = True
-                    # print(current_key)
-                    continue
-                if n in calculated_key:
-                    if n in result_dic:
-                        result.update(result_dic[n])
-                    continue
-                elif n not in dic:
-                    result.add(n)
-                else:
-                    result.update(unfold_A(n))
-            current_key.remove(k)
-            if not current_key:
-                flag_loop = False
-                calculated_key = set([])
-            if not flag_loop:
-                if out:
-                    result_dic[k] = list(result)
-                else:
-                    result_dic[k] = result
-            # return list(result)
-            return result
-
-    for k in dic:
-        assert current_key == set([])
-        assert calculated_key == set([])
-        assert flag_loop == False
-        unfold_A(k)
+    for root, direct in dic.items():
+        seen = set()
+        todo = list(direct)
+        while todo:
+            node = todo.pop()
+            if node in seen:
+                continue
+            seen.add(node)
+            if node in result_dic:
+                seen.update(result_dic[node])
+            elif node in dic and node != root:
+                todo.extend(dic[node])
+        if type:
+            seen = {node for node in seen if node not in dic}
+        result_dic[root] = list(seen) if out else seen
     return result_dic
 
 
@@ -159,3 +131,43 @@ def update_equi(l, a, b):
         else:
             l.append({a, b})
     return l
+
+
+def collapse_role_cycles(text):
+    """ELK 0.4.3 can miss subsumptions (sometimes nondeterministically) when object
+    properties are equivalent through a cycle of SubObjectPropertyOf axioms and role
+    chains are present. Roles of such a cycle are equivalent, so replacing each cycle
+    by one representative keeps every subsumption between classes. Returns the
+    rewritten text, or None if there is no cycle."""
+    import re
+    edges = re.findall(r'SubObjectPropertyOf\((<[^>]*>) (<[^>]*>)\)', text)
+    up = {}
+    for a, b in edges:
+        up.setdefault(a, set()).add(b)
+        up.setdefault(b, set())
+
+    def reach(r):
+        seen, todo = {r}, [r]
+        while todo:
+            for n in up[todo.pop()]:
+                if n not in seen:
+                    seen.add(n)
+                    todo.append(n)
+        return seen
+
+    above = {r: reach(r) for r in up}
+    rep = {}
+    for r in up:
+        cycle = sorted(s for s in above[r] if r in above[s])
+        if len(cycle) > 1:
+            rep[r] = cycle[0]
+    if not rep:
+        return None
+    out = []
+    for line in text.splitlines():
+        line = re.sub(r'<[^>]*>', lambda m: rep.get(m.group(0), m.group(0)), line)
+        m = re.fullmatch(r'\s*SubObjectPropertyOf\((<[^>]*>) (<[^>]*>)\)\s*', line)
+        if m and m.group(1) == m.group(2):
+            continue
+        out.append(line)
+    return '\n'.join(out) + '\n'

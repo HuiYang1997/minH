@@ -56,14 +56,16 @@ reasoning:
 | `SubObjectPropertyOf(r s)`, `EquivalentObjectProperties(r1 … rn)` | used (as role inclusions) |
 | `SubObjectPropertyOf(ObjectPropertyChain(r1 … rn) s)`, any `n ≥ 1` | used (longer chains are split into binary chains over fresh roles) |
 | `TransitiveObjectProperty(r)` | used (as `r ∘ r ⊑ r`) |
+| `ObjectInverseOf`, `InverseObjectProperties`, `owl:topObjectProperty`, `owl:bottomObjectProperty` | the entire logical axiom is ignored and listed in `ignored_axioms.txt` |
 | axioms with `owl:Thing` / `owl:Nothing`, `DisjointClasses`, nominals (`ObjectOneOf`, `ObjectHasValue`), `ObjectHasSelf`, `ObjectPropertyDomain/Range`, `ReflexiveObjectProperty`, `HasKey`, data properties, individuals (ABox) | **not used for reasoning**; listed in `ignored_axioms.txt` |
 | declarations, annotations | not logical; skipped (axiom annotations are removed before reasoning) |
 | `Import(...)` | **not followed**: merge the imports closure into one file first (the Protégé plugin does this); the output lists the imports that were not followed |
 
-The role hierarchy must be *regular*, as OWL 2 requires of every OWL 2 EL
-ontology (e.g. `r ∘ s ⊑ s` together with `s ∘ r ⊑ r` is not allowed): the
-classification step uses ELK, which assumes it, and minH can miss
-justifications otherwise.
+The OWL 2 regularity restriction is unnecessary for these rules. Named roles
+can occur in inclusion cycles, in any position in a chain and as chain heads,
+including when they are transitive. For classification only, minH gives ELK
+one representative per group of mutually included roles. Tracing uses the
+original roles so that alternative inclusion paths yield their own proofs.
 
 An IRI may be used both as a class and as an object property (punning).
 Axioms that are equal up to prefixes or the order of operands
@@ -74,12 +76,10 @@ The justifications are always reported as the **original axioms** of the
 input (a rewritten axiom is reported as written in the input file).
 
 What this means for the result: all justifications are computed exactly for
-the axioms minH uses. If the ontology contains ignored axioms (the EL⁺⁺-only
-constructs in the second-to-last row), each reported justification still
-entails `A ⊑ B`, but justifications that need an ignored axiom are not found,
-and a justification may stop being minimal once ignored axioms are taken into
-account (e.g. with `⊥`). `ignored_axioms.txt` tells you whether this
-applies to your ontology.
+the axioms minH uses. Each reported justification still entails `A ⊑ B` and
+is minimal even if the ontology also contains ignored axioms. Justifications
+that need an ignored axiom are missed. See `ignored_axioms.txt` for the
+list of ignored axioms.
 
 ## Requirements and installation
 
@@ -245,8 +245,8 @@ justifications it shows for the example ontology are correct.
   ELK.
 * `tests/fuzz.py` compares minH with the oracle on random ontologies
   (profiles `el`, `el_plus` with role inclusions and chains, `full` with
-  GCIs, transitivity, long chains and n-ary equivalences). The two sets of
-  justifications must be identical.
+  GCIs, transitivity and long chains, and `cyclic` with a forced cycle of
+  role inclusions). The two sets of justifications must be identical.
 * `tests/check_real_ontology.py` checks, on a large ontology, that every
   justification entails the subsumption and is minimal, and optionally
   compares the complete sets of justifications with an ELK-proof based
@@ -257,7 +257,9 @@ Results for this version:
 * random ontologies: 300 ontologies, 1 632 subsumptions (EL, EL⁺ and full
   profiles, 8–12 axioms each): justifications identical to the oracle's;
   after the fixes of this round, 400 more ontologies, 1 952 subsumptions
-  (12–14 axioms, 3 roles, more role chains): identical;
+  (12–14 axioms, 3 roles, more role chains): identical; then 320 ontologies
+  with unrestricted (also non-regular) role hierarchies, 120 of them with
+  cycles of role inclusions, 1 573 subsumptions: identical;
 * adversarial testing by independent testers (reader, staging, CLI, plugin):
   the problems found are fixed and covered by tests (see *Changes*);
 * GALEN (29 816 axioms, with role inclusions, role chains and transitivity):
@@ -292,8 +294,7 @@ Results for this version:
   corrupted under a non-UTF-8 locale, Cancel could be lost or leave the
   temporary copy of the ontology behind, and a killed run could leave files
   in `pakages/elk-tools/`.
-* **Fixes of the core** (each found by the random tests; the regression tests
-  in `tests/test_minh.py` fail on the previous version):
+* **Core fixes** from random and targeted tests (see `tests/test_minh.py`)
   - two names defined as the same existential (`A ≡ ∃r.B`, `C ≡ ∃r.B`)
     crashed the preprocessing (`assert last_id not in E`);
   - a name with two existential definitions (`A ≡ ∃r.B`, `A ≡ ∃s.C`) lost
@@ -306,10 +307,21 @@ Results for this version:
     names); the code handling this case also had an inverted condition
     (`KeyError`);
   - with two role chains with the same first role and super-role (e.g.
-    `r ∘ s ⊑ r` and `r ∘ r ⊑ t`), the role paths of one chain were added to
+    `r ∘ s ⊑ r` and `r ∘ t ⊑ r`), the role paths of one chain were added to
     the next (`just_object_chain`), which gave non-minimal justifications and
     lost others;
+  - ELK 0.4.3, used to classify the normalized ontology, can miss
+    subsumptions (in some cases only in some runs) when roles are equivalent
+    through a cycle of role inclusions and role chains are present; minH now
+    gives ELK one representative role per such cycle (the roles are
+    equivalent, so no subsumption between classes changes), while the tracing
+    still uses the original role axioms;
   - a failure of ELK was ignored (the previous `.class` file could be read).
+  - deep role cycles and long chains could exceed Python's recursion limit
+    in closure computation or H-rule tracing. Both now use explicit stacks.
+  - overlapping role equivalences could exhaust memory when mapping a single
+    role path back to the input. The mapper now groups identical origin
+    choices and minimizes partial sets as it goes.
 
 ## Project layout
 

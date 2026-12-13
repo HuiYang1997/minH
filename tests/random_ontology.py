@@ -12,10 +12,14 @@ PROFILES = {
     # trans gives TransitiveObjectProperty(r), chain_rr the (different) axiom r o r -> r
     'full': dict(sub_nn=3, sub_nc=3, equiv_nc=4, equiv_nn=1, gci=2, rsub=2, chain=2, trans=1, chain3=1,
                  chain_rr=1),
+    # full, plus a cycle of role inclusions (equivalent roles), as in tests/test_minh.py
+    'cyclic': dict(sub_nn=3, sub_nc=3, equiv_nc=4, equiv_nn=1, gci=2, rsub=0, chain=3, trans=1, chain3=1,
+                   chain_rr=1),
 }
 
 
-def random_ontology(rng: random.Random, n_classes=6, n_roles=2, n_axioms=8, profile='el', depth=2):
+def random_ontology(rng: random.Random, n_classes=6, n_roles=2, n_axioms=8, profile='el', depth=2,
+                    only_regular=False):
     classes = [f'A{i}' for i in range(n_classes)]
     roles = [f'r{i}' for i in range(n_roles)]
     weights = PROFILES[profile]
@@ -75,18 +79,21 @@ def random_ontology(rng: random.Random, n_classes=6, n_roles=2, n_axioms=8, prof
             ax = ('chain', (r, r), r)
         else:
             raise ValueError(kind)
-        if not regular(ax, roles):
+        if only_regular and not regular(ax, roles):
             continue
         key = axiom_key(ax)
         if key in texts:
             continue
         texts.add(key)
         axioms.append(ax)
+    if profile == 'cyclic' and len(roles) >= 2:
+        k = rng.choice(range(2, len(roles) + 1))
+        axioms += [('rsub', roles[i], roles[(i + 1) % k]) for i in range(k)]
     return classes, roles, axioms
 
 
 def regular(ax, roles):
-    """Keep the role hierarchy regular (OWL 2 global restriction, assumed by ELK): with
+    """Regular role hierarchy (OWL 2 global restriction; optional, minH does not need it): with
     the order r0 < r1 < ..., role inclusions go upwards and a chain S1..Sn -> R uses
     roles below R, except R itself as first or last role (R R -> R is transitivity)."""
     rank = {r: i for i, r in enumerate(roles)}
